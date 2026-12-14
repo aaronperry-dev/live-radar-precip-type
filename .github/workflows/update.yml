@@ -1,0 +1,63 @@
+name: Update radar
+
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"          # every 10 minutes; GitHub often starts scheduled runs late
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["README.md", "tests/**"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: radar-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      deploy: ${{ steps.assemble.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Unit tests
+        run: python -m pytest -q
+      - name: Build frames
+        id: build
+        env:
+          MPING_TOKEN: ${{ secrets.MPING_TOKEN }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"; repo="${GITHUB_REPOSITORY#*/}"
+          python build.py --out site/data --from-live "https://$owner.github.io/$repo"
+      - name: Assemble site
+        id: assemble
+        if: steps.build.outputs.built == 'true' || github.event_name != 'schedule'
+        run: |
+          cp index.html style.css app.js colors.js basemap.js basemap.json leaflet.js leaflet.css LEAFLET-LICENSE site/
+          sed -i "s/__V__/${GITHUB_SHA::8}/g" site/index.html site/app.js
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.assemble.outcome == 'success'
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
