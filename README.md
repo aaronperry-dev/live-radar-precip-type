@@ -36,7 +36,20 @@ No separate DEM is used. Terrain comes with RTMA and the models.
 4. **Decision tree** on surface wet-bulb: 3 °C or more is rain; no freezing rain above 0.5 °C; rain below -0.7 °C is freezing rain; a column that never melts is snow.
 5. **Surface reports** within 80 km, weighted by distance, age, elevation difference and type of report.
 
-The hover box shows the two leading probabilities, the surface wet-bulb and which rules applied.
+The hover box shows just the type and the value of the product on screen, for example `Snow - 24 dBZ`.
+
+## Precipitation rate (`rate.py`)
+
+The intensity at the frame time as inches per hour. It is not an accumulation. Liquid comes from the MRMS surface precipitation rate, then by type:
+
+| Type | Shown | Conversion |
+|---|---|---|
+| Rain | liquid | none |
+| Snow | snow depth | Kuchera ratio from the warmest temperature up to 500 hPa. Where MRMS rated the cell as rain, liquid is recomputed with Z = 75 S^2 (40 dBZ cap) |
+| Sleet | pellet depth | 3 x liquid (rule of thumb) |
+| Freezing rain | ice on an elevated flat surface | FRAM (Sanders and Barjenbruch 2016) from liquid rate, wet-bulb and RTMA wind. Radial ice on wires is about 0.4 x this |
+
+FRAM inputs are limited here: rate at least 0.02 in/h, wet-bulb no colder than -10 C, ratio no higher than 1/0.917.
 
 ## Limits
 

@@ -18,6 +18,7 @@ import numpy as np
 import classify as cl
 import config as C
 import ingest as ig
+import rate as rt
 
 UTC = timezone.utc
 REFL = "2D/MergedBaseReflectivityQC"
@@ -79,9 +80,19 @@ def build_frame(inp: Inputs, when):
     ctt = np.full(n, np.nan, np.float32) if ctt is None else ctt
 
     def rtma():
-        label, z, t, td = inp.rtma.at(t_radar, lat, lon)
-        return label, None if label is None else (z, t, td)
-    obs_sfc = guard(src, "RTMA surface analysis", rtma) or (None, None, None)
+        label, z, t, td, w = inp.rtma.at(t_radar, lat, lon)
+        return label, None if label is None else (z, t, td, w)
+    *obs_sfc, wind = guard(src, "RTMA surface analysis", rtma) or (None, None, None, None)
+
+    mrms_rate = grid_at("rate", "2D/PrecipRate", "MRMS precipitation rate", 8) / 25.4          # in/h
+
+    def snow_flag():
+        t, v = inp.mrms.read("2D/PrecipFlag", t_radar, max_min=8)
+        if v is None:
+            return None, None
+        return f"{t:%H%M}Z", (v.reshape(C.NY, 2, C.NX, 2) == 3).any(axis=(1, 3))[jj, ii]
+    mrms_snow = guard(src, "MRMS precipitation flag", snow_flag)
+    mrms_snow = np.zeros(n, bool) if mrms_snow is None else mrms_snow
 
     cols = {}
     for name, model, label in (("hrrr", inp.hrrr, "HRRR"), ("rrfs", inp.rrfs, "RRFS")):
@@ -94,7 +105,7 @@ def build_frame(inp: Inputs, when):
 
     probs = np.zeros((n, 4), np.float32)
     flags = np.zeros(n, np.uint8)
-    tw, zs = np.zeros(n, np.float32), np.zeros(n, np.float32)
+    tw, zs, tmax = (np.zeros(n, np.float32) for _ in range(3))
     for a in range(0, n, BLOCK):
         s = slice(a, a + BLOCK)
         members, res = {}, {}
@@ -122,6 +133,7 @@ def build_frame(inp: Inputs, when):
         metw, _ = mean(lambda r, z: r["metw"])
         twmax, _ = mean(lambda r, z: r["twmax"])
         zs_b, _ = mean(lambda r, z: z)
+        tmax[s], _ = mean(lambda r, z: r["tmax"])
         if obs_sfc[0] is not None:
             zs_b = np.where(np.isfinite(obs_sfc[0][s]), obs_sfc[0][s], zs_b)
 
@@ -156,28 +168,29 @@ def build_frame(inp: Inputs, when):
         src["mPING"] = "no API token set"
     probs, flags = cl.nudge(probs, flags, lat, lon, zs, obs)
 
-    return encode(jj, ii, dbz, probs, flags, tw), dict(time=f"{t_radar:%Y-%m-%dT%H:%M:%SZ}", sources=src, cells=int(n))
+    wind_kt = np.full(n, C.DEFAULT_WIND_KT, np.float32)
+    if wind is not None:
+        wind_kt = np.where(np.isfinite(wind), wind * rt.MS_TO_KT, wind_kt)
+    amount = rt.hourly(probs.argmax(axis=1), mrms_rate, dbz, mrms_snow, tmax, tw, wind_kt)
+
+    return encode(jj, ii, dbz, probs, amount), dict(time=f"{t_radar:%Y-%m-%dT%H:%M:%SZ}", sources=src, cells=int(n))
 
 
-def encode(jj, ii, dbz, probs, flags, tw):
-    """Five uint8 planes on the output grid: dBZ, type | runner-up << 2, top %, runner-up %, wet-bulb, rule flags (six in all)."""
-    planes = np.zeros((6, C.NY, C.NX), np.uint8)
+def encode(jj, ii, dbz, probs, amount):
+    """Four uint8 planes on the output grid: dBZ, type, its probability (%), and the hourly amount (log code, see rate.py)."""
+    planes = np.zeros((4, C.NY, C.NX), np.uint8)
     have = probs.sum(axis=1) > 0
-    jj, ii, dbz, probs, flags, tw = jj[have], ii[have], dbz[have], probs[have], flags[have], tw[have]
-    order = np.argsort(-probs, axis=1, kind="stable")
-    top, second = order[:, 0], order[:, 1]
-    rows = np.arange(len(top))
+    jj, ii, dbz, probs, amount = jj[have], ii[have], dbz[have], probs[have], amount[have]
+    top = probs.argmax(axis=1)
     planes[0, jj, ii] = np.clip(np.rint(dbz), 1, 99)
-    planes[1, jj, ii] = top | (second << 2)
-    planes[2, jj, ii] = np.rint(100 * probs[rows, top])
-    planes[3, jj, ii] = np.rint(100 * probs[rows, second])
-    planes[4, jj, ii] = np.clip(np.rint((tw + 50) * 2), 0, 255)
-    planes[5, jj, ii] = flags
+    planes[1, jj, ii] = top
+    planes[2, jj, ii] = np.rint(100 * probs[np.arange(len(top)), top])
+    planes[3, jj, ii] = rt.encode(amount)
     return planes
 
 
 def frame_name(iso):
-    return f"frames/{iso[:10].replace('-', '')}-{iso[11:19].replace(':', '')}.bin.gz"
+    return f"frames/{iso[:10].replace('-', '')}-{iso[11:19].replace(':', '')}-v2.bin.gz"          # the suffix changes with the layout
 
 
 def parse_time(s):
@@ -204,7 +217,7 @@ def carry_over(url, out):
 
 
 def grid_meta():
-    return dict(ny=C.NY, nx=C.NX, lat0=C.LAT0, lon0=C.LON0, dd=C.DD)
+    return dict(ny=C.NY, nx=C.NX, lat0=C.LAT0, lon0=C.LON0, dd=C.DD, planes=4)          # frames of another layout are not reused
 
 
 def targets(available, have, limit):

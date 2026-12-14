@@ -232,22 +232,23 @@ class Rtma:
         self.cache = {}
 
     def at(self, when, lat, lon):
-        """(label, z, t, td) of the newest rapid-update analysis at or before `when` (up to 90 min old), or (None, ...)."""
+        """(label, z, t, td, 10 m wind m/s) of the newest rapid-update analysis at or before `when` (up to 90 min old), or (None, ...)."""
         t = when.replace(minute=when.minute - when.minute % 15, second=0, microsecond=0)
         for _ in range(6):
             if t not in self.cache:
                 url = f"{RTMA}/rtma2p5_ru.{t:%Y%m%d}/rtma2p5_ru.t{t:%H%M}z.2dvaranl_ndfd.grb2"
                 try:
-                    self.cache[t] = fetch_fields(url, dict(z=("HGT", "surface"), t=("TMP", "2 m above ground"), d=("DPT", "2 m above ground")))
+                    self.cache[t] = fetch_fields(url, dict(z=("HGT", "surface"), t=("TMP", "2 m above ground"), d=("DPT", "2 m above ground"),
+                                                              w=("WIND", "10 m above ground")))
                 except FileNotFoundError:
                     self.cache[t] = None
             if self.cache[t]:
                 f, grid = self.cache[t]
                 k = grid.nearest(lat, lon)
                 pick = lambda key, off: np.where(k >= 0, f[key][np.maximum(k, 0)] - off, np.nan).astype(np.float32)
-                return f"{t:%H%M}Z", pick("z", 0.0), pick("t", 273.15), pick("d", 273.15)
+                return f"{t:%H%M}Z", pick("z", 0.0), pick("t", 273.15), pick("d", 273.15), pick("w", 0.0) if "w" in f else None
             t -= timedelta(minutes=15)
-        return None, None, None, None
+        return None, None, None, None, None
 
 
 # ------------------------------------------------------------------------------------------------ GOES cloud-top temperature

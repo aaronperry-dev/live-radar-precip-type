@@ -34,6 +34,12 @@ BB_UNCONFIRMED = 0.4     # strength of a bright band that correlation coefficien
 CC_HEIGHTS_M = (500, 1000, 1500, 2000, 2500, 3000)   # MergedRhoHV levels read (MSL)
 CC_LO, CC_HI, CC_MIN_DBZ = 0.80, 0.97, 20
 
+# hourly precipitation rate
+SLEET_RATIO = 3.0                    # sleet depth per unit of liquid (a rule of thumb)
+SNOW_DBZ_CAP = 40.0                  # reflectivity ceiling when snow liquid is recomputed, against melting-snow spikes
+DEFAULT_WIND_KT = 5.0                # FRAM wind where RTMA has none
+RATE_MIN, RATE_MAX = 0.001, 20.0     # in/h range of the one-byte log code (app.js holds the same two numbers)
+
 # surface reports
 OB_RADIUS_KM = 80.0      # search radius
 OB_SCALE_KM = 35.0       # Gaussian distance scale

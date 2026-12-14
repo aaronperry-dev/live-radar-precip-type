@@ -25,7 +25,7 @@ def column_probs(p_lev, t_lev, rh_lev, psfc, zsfc, t2, td2, zobs=None, tobs=None
     """Revised Bourgouin on model columns whose ground is replaced by the RTMA analysis.
 
     p_lev (nl,), descending hPa; t_lev, rh_lev (nl, N); psfc (hPa), zsfc (m), t2, td2 (degC): model surface, (N,); zobs, tobs, tdobs: RTMA, NaN where missing.
-    Returns dict(p=(N,4) probabilities, metw, tw_sfc, t_sfc, twmax).
+    Returns dict(p=(N,4) probabilities, metw, tw_sfc, t_sfc, twmax, tmax).
     """
     n = psfc.shape[0]
     use = np.zeros(n, bool) if tobs is None else np.isfinite(tobs) & np.isfinite(tdobs) & np.isfinite(zobs)
@@ -55,7 +55,7 @@ def column_probs(p_lev, t_lev, rh_lev, psfc, zsfc, t2, td2, zobs=None, tobs=None
     tw = th.wetbulb(t, rh, p)
     b = th.bourgouin(dict(t=t, rh=rh, dz=dz, tw=tw))
     probs = normalise(np.stack([b["rb_ra"], b["rb_sn"], b["rb_pl"], b["rb_zr"]], axis=1))
-    return dict(p=probs, metw=b["metw"], tw_sfc=tw[0], t_sfc=ts, twmax=tw.max(axis=0))
+    return dict(p=probs, metw=b["metw"], tw_sfc=tw[0], t_sfc=ts, twmax=tw.max(axis=0), tmax=t.max(axis=0))
 
 
 def dewpoint(t, rh):

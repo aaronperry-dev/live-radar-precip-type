@@ -113,6 +113,5 @@ def test_loop_never_rebuilds_older_than_a_full_loop():
 
 
 def test_encode_round_trip():
-    planes = build.encode(np.array([10]), np.array([20]), np.array([33.0]), np.array([[0.1, 0.7, 0.2, 0.0]]), np.array([4]), np.array([-1.5]))
-    assert planes[0, 10, 20] == 33 and planes[1, 10, 20] & 3 == cl.SN and (planes[1, 10, 20] >> 2) & 3 == cl.PL
-    assert planes[2, 10, 20] == 70 and planes[4, 10, 20] / 2 - 50 == -1.5
+    planes = build.encode(np.array([10]), np.array([20]), np.array([33.0]), np.array([[0.1, 0.7, 0.2, 0.0]]), np.array([1.2]))
+    assert planes[0, 10, 20] == 33 and planes[1, 10, 20] == cl.SN and planes[2, 10, 20] == 70 and planes[3, 10, 20] == build.rt.encode(1.2)
