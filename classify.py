@@ -21,7 +21,7 @@ def normalise(p):
     return np.where(s > 0, p / np.maximum(s, 1e-9), 0.0).astype(np.float32)
 
 
-def column_probs(p_lev, t_lev, rh_lev, psfc, zsfc, t2, td2, zobs=None, tobs=None, tdobs=None):
+def column_probs(p_lev, t_lev, rh_lev, psfc, zsfc, t2, td2, zobs=None, tobs=None, tdobs=None, deep=False):
     """Revised Bourgouin on model columns whose ground is replaced by the RTMA analysis.
 
     p_lev (nl,), descending hPa; t_lev, rh_lev (nl, N); psfc (hPa), zsfc (m), t2, td2 (degC): model surface, (N,); zobs, tobs, tdobs: RTMA, NaN where missing.
@@ -53,9 +53,52 @@ def column_probs(p_lev, t_lev, rh_lev, psfc, zsfc, t2, td2, zobs=None, tobs=None
     dz = np.zeros_like(p)
     dz[1:] = th.RD / th.G * 0.5 * (tv[:-1] + tv[1:]) * np.log(p[:-1] / p[1:])
     tw = th.wetbulb(t, rh, p)
-    b = th.bourgouin(dict(t=t, rh=rh, dz=dz, tw=tw))
+
+    # ice nuclei.  A shallow saturated layer no colder than -8 degC is the drizzle regime (liquid).  Where the column has no saturated air at all but
+    # precipitation is occurring (or is assumed, deep=True), a deeper cloud with ice is assumed: the unmodified scheme would call that freezing rain.
+    d = diagnose(t, rh, dz, tw)
+    ice = th.prob_ice(t, rh, dz)
+    ice = np.where(d["drizzle"], 0.0, 100.0) if deep else np.where(d["dry"], 100.0, ice)
+    b = th.bourgouin(dict(t=t, rh=rh, dz=dz, tw=tw), ice=ice.astype(np.float32))
     probs = normalise(np.stack([b["rb_ra"], b["rb_sn"], b["rb_pl"], b["rb_zr"]], axis=1))
-    return dict(p=probs, metw=b["metw"], tw_sfc=tw[0], t_sfc=ts, twmax=tw.max(axis=0), tmax=t.max(axis=0))
+    return dict(p=probs, metw=b["metw"], tw_sfc=tw[0], t_sfc=ts, twmax=tw.max(axis=0), tmax=t.max(axis=0), zg=zg, **d)
+
+
+def diagnose(t, rh, dz, tw):
+    """Winter parameters of columns (L, N) with the surface at index 0; levels below ground repeat the surface with dz = 0.
+
+    Returns dict of (N,) arrays:
+        dry      no level is saturated with respect to ice (RHi >= 75 %)
+        drizzle  cloud (RHi >= 90 %) somewhere, but none colder than -8 degC
+        moist    saturated (RH >= 90 %) within 3 km of the ground
+        lapse    temperature lapse rate over the lowest 2 km, degC/km
+        warm     warmest wet-bulb more than 300 m above ground, degC
+        dgz      depth of ice-saturated air between -12 and -18 degC, m
+        frz      height above ground of the highest wet-bulb 0 degC, m (0 where the whole column is below freezing)
+    """
+    z = np.cumsum(dz, axis=0)
+    sat = rh >= 90.0
+    rhi = th.rh_ice(t, rh)
+    cloud = rhi >= 90.0          # against ice below freezing, so a cold ice cloud aloft is not missed
+    coldest = np.where(cloud, t, np.inf).min(axis=0)
+    frz = np.zeros(t.shape[1], np.float32)
+    t2km = t[-1].copy()
+    found = np.zeros(t.shape[1], bool)
+    dgz = np.zeros(t.shape[1], np.float32)
+    for i in range(1, t.shape[0]):
+        a, b = tw[i - 1], tw[i]
+        down = (a > 0) & (b <= 0)
+        frz = np.where(down, z[i - 1] + dz[i] * a / np.where(down, a - b, 1.0), frz)
+        here = (~found) & (z[i] >= 2000.0)
+        f = (2000.0 - z[i - 1]) / np.where(dz[i] > 0, dz[i], 1.0)
+        t2km = np.where(here, t[i - 1] + f * (t[i] - t[i - 1]), t2km)
+        found |= here
+        tm, rm = 0.5 * (t[i - 1] + t[i]), 0.5 * (rhi[i - 1] + rhi[i])
+        dgz += np.where((tm >= -18.0) & (tm <= -12.0) & (rm >= 90.0), dz[i], 0.0)
+    frz = np.where(tw[-1] > 0, z[-1], frz)
+    aloft = np.where(z >= 300.0, tw, -np.inf).max(axis=0)
+    return dict(dry=~(rhi >= 75.0).any(axis=0), drizzle=cloud.any(axis=0) & (coldest > -8.0), moist=(sat & (z <= 3000.0)).any(axis=0),
+                lapse=((t[0] - t2km) / 2.0).astype(np.float32), warm=aloft.astype(np.float32), dgz=dgz, frz=frz.astype(np.float32))
 
 
 def dewpoint(t, rh):

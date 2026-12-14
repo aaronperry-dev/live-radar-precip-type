@@ -51,6 +51,20 @@ The intensity at the frame time as inches per hour. It is not an accumulation. L
 
 FRAM inputs are limited here: rate at least 0.02 in/h, wet-bulb no colder than -10 C, ratio no higher than 1/0.917.
 
+## Detailed types and winter grids (`detail.py`)
+
+The **Detailed Winter Type** view refines the four classes on radar echoes: rain, drizzle, freezing drizzle, freezing rain, sleet, snow, wet snow, snow pellets and three mixes. These are rules of thumb that have not been verified.
+
+The **Winter grids** are the current hour everywhere, echo or not, from HRRR and RRFS with RTMA at the surface, on a 0.05 degree grid: type if precipitation falls, surface wet-bulb, warmest wet-bulb aloft, Kuchera snow ratio, saturated -12 to -18 C depth and snow level. They are not a forecast.
+
+Where a model column has no saturated air at all but radar shows precipitation, ice aloft is now assumed. The unmodified scheme would call that freezing rain or rain.
+
+## Map tools
+
+- **Search:** city, ZIP or `lat, lon`. Names and ZIPs are looked up with OpenStreetMap Nominatim when you press Go (no autocomplete, per its usage policy).
+- **Region menu:** fixed views from Northern New England to CONUS.
+- **NWS alerts:** winter products are drawn under the radar in official NWS colors; cold, freeze and frost products are off until turned on in Layers. Click an area for its name and time. The browser reads the NWS map service directly every 2 minutes.
+
 ## Limits
 
 - Correlation coefficient comes from the MRMS mosaic, not Level II; the CC melting test is a simple heuristic.

@@ -116,13 +116,14 @@ def prob_ice(t, rh, dz, rh_min=75.0, min_depth=1000.0, max_gap=1500.0):
     return np.clip(pi, 0.0, 100.0).astype(np.float32)
 
 
-def bourgouin(prof):
+def bourgouin(prof, ice=None):
     """Revised Bourgouin (Birk et al. 2021) wet-bulb precipitation-type probabilities (%) plus the melting/refreezing energies (J/kg)."""
     tw, dz = prof["tw"], prof["dz"]
     en = melt_refreeze(tw, dz)
     metw = (en["surfw"] + en["pe"]) * ENERGY
     retw = en["ne_hw"] * ENERGY
-    ice = prob_ice(prof["t"], prof["rh"], dz)
+    if ice is None:
+        ice = prob_ice(prof["t"], prof["rh"], dz)
     fz_i = np.clip(-2.21 * retw + 0.2 * metw + 458.0, 0.0, 100.0)
     fz_i = np.where(metw < 5.0, fz_i * 0.2 * metw, fz_i)
     pl_i = np.where(metw > 0, np.clip(2.3 * retw - 42.0 * np.log(metw + 1.0) + 3.0, 0.0, 100.0), 0.0)

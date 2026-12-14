@@ -17,6 +17,7 @@ import numpy as np
 
 import classify as cl
 import config as C
+import detail as dt
 import ingest as ig
 import rate as rt
 
@@ -105,7 +106,8 @@ def build_frame(inp: Inputs, when):
 
     probs = np.zeros((n, 4), np.float32)
     flags = np.zeros(n, np.uint8)
-    tw, zs, tmax = (np.zeros(n, np.float32) for _ in range(3))
+    tw, zs, tmax, lapse = (np.zeros(n, np.float32) for _ in range(4))
+    drizzle, moist = np.zeros(n, bool), np.zeros(n, bool)
     for a in range(0, n, BLOCK):
         s = slice(a, a + BLOCK)
         members, res = {}, {}
@@ -134,6 +136,9 @@ def build_frame(inp: Inputs, when):
         twmax, _ = mean(lambda r, z: r["twmax"])
         zs_b, _ = mean(lambda r, z: z)
         tmax[s], _ = mean(lambda r, z: r["tmax"])
+        lapse[s], _ = mean(lambda r, z: r["lapse"])
+        drizzle[s] = mean(lambda r, z: r["drizzle"])[0] >= 0.5
+        moist[s] = mean(lambda r, z: r["moist"])[0] >= 0.5
         if obs_sfc[0] is not None:
             zs_b = np.where(np.isfinite(obs_sfc[0][s]), obs_sfc[0][s], zs_b)
 
@@ -173,24 +178,84 @@ def build_frame(inp: Inputs, when):
         wind_kt = np.where(np.isfinite(wind), wind * rt.MS_TO_KT, wind_kt)
     amount = rt.hourly(probs.argmax(axis=1), mrms_rate, dbz, mrms_snow, tmax, tw, wind_kt)
 
-    return encode(jj, ii, dbz, probs, amount), dict(time=f"{t_radar:%Y-%m-%dT%H:%M:%SZ}", sources=src, cells=int(n))
+    kind = dt.detail(probs, tw, lapse, drizzle, moist, dbz=dbz, warm_top=(flags & cl.F_WARMTOP) > 0)
+
+    return encode(jj, ii, dbz, probs, amount, kind), dict(time=f"{t_radar:%Y-%m-%dT%H:%M:%SZ}", sources=src, cells=int(n))
 
 
-def encode(jj, ii, dbz, probs, amount):
-    """Four uint8 planes on the output grid: dBZ, type, its probability (%), and the hourly amount (log code, see rate.py)."""
-    planes = np.zeros((4, C.NY, C.NX), np.uint8)
+def encode(jj, ii, dbz, probs, amount, kind):
+    """Five uint8 planes on the output grid: dBZ, type, its probability (%), the hourly amount (log code, see rate.py) and the detailed type."""
+    planes = np.zeros((5, C.NY, C.NX), np.uint8)
     have = probs.sum(axis=1) > 0
-    jj, ii, dbz, probs, amount = jj[have], ii[have], dbz[have], probs[have], amount[have]
+    jj, ii, dbz, probs, amount, kind = jj[have], ii[have], dbz[have], probs[have], amount[have], kind[have]
     top = probs.argmax(axis=1)
     planes[0, jj, ii] = np.clip(np.rint(dbz), 1, 99)
     planes[1, jj, ii] = top
     planes[2, jj, ii] = np.rint(100 * probs[np.arange(len(top)), top])
     planes[3, jj, ii] = rt.encode(amount)
+    planes[4, jj, ii] = kind
     return planes
 
 
+def env_grid():
+    return dict(ny=C.ENV_NY, nx=C.ENV_NX, lat0=C.ENV_LAT0, lon0=C.ENV_LON0, dd=C.ENV_DD)
+
+
+def build_env(inp: Inputs, when):
+    """Current-hour winter fields everywhere on the coarser grid: (planes, meta).  Plane 0 is the detailed type if precipitation fell there."""
+    src = {}
+    planes = np.zeros((1 + len(dt.ENV_PLANES), C.ENV_NY * C.ENV_NX), np.uint8)
+    glat = C.ENV_LAT0 - np.arange(C.ENV_NY) * C.ENV_DD
+    glon = C.ENV_LON0 + np.arange(C.ENV_NX) * C.ENV_DD
+    rows = max(1, BLOCK // C.ENV_NX)
+    for j0 in range(0, C.ENV_NY, rows):
+        lat = np.repeat(glat[j0:j0 + rows], C.ENV_NX)
+        lon = np.tile(glon, len(lat) // C.ENV_NX)
+        s = slice(j0 * C.ENV_NX, j0 * C.ENV_NX + len(lat))
+
+        def rtma():
+            label, z, t, td, _ = inp.rtma.at(when, lat, lon)
+            return label, None if label is None else (z, t, td)
+        obs = guard(src, "RTMA surface analysis", rtma) or (None, None, None)
+        res, members = [], {}
+        for name, model, label in (("hrrr", inp.hrrr, "HRRR"), ("rrfs", inp.rrfs, "RRFS")):
+            def run(model=model):
+                c, lab = model.columns(when, lat, lon)
+                return lab, c
+            c = guard(src, label, run)
+            if c is None:
+                continue
+            r = cl.column_probs(C.LEVELS, c["t"], c["rh"], c["ps"], c["zs"], c["t2"], c["td2"], *obs, deep=True)
+            r["p"][~c["valid"]] = 0
+            res.append((r, c["valid"]))
+            members[f"{name}_bourgouin"] = r["p"]
+            if c["micro"] is not None:
+                members[f"{name}_micro"] = c["micro"]
+        if not res:
+            raise RuntimeError("neither HRRR nor RRFS is available")
+        probs = cl.blend(members)
+        cnt = sum(ok.astype(np.int8) for _, ok in res)
+        have = cnt > 0
+
+        def mean(get):
+            return (sum(np.where(ok, get(r), 0) for r, ok in res) / np.maximum(cnt, 1)).astype(np.float32)
+
+        tw = mean(lambda r: r["tw_sfc"])
+        ground = mean(lambda r: r["zg"])
+        fields = dict(tw=tw, warm=mean(lambda r: r["warm"]), slr=rt.kuchera_slr(mean(lambda r: r["tmax"])),
+                      dgz=mean(lambda r: r["dgz"]) * 3.28084, snowlevel=(ground + mean(lambda r: r["frz"])) * 3.28084)
+        kind = dt.detail(probs, tw, mean(lambda r: r["lapse"]), mean(lambda r: r["drizzle"]) >= 0.5, mean(lambda r: r["moist"]) >= 0.5)
+        planes[0, s] = np.where(have, kind, 0)
+        for k, (key, offset, step) in enumerate(dt.ENV_PLANES, start=1):
+            planes[k, s] = dt.pack(fields[key], offset, step, have & (tw <= 1.5) if key == "slr" else have)          # a snow ratio only where it could snow
+    meta = dict(time=f"{when:%Y-%m-%dT%H:%M:%SZ}", grid=env_grid(), sources=src,
+                planes={key: dict(plane=k, offset=o, step=st) for k, (key, o, st) in enumerate(dt.ENV_PLANES, start=1)},
+                file=f"env-{when:%Y%m%d-%H%M%S}.bin.gz")
+    return planes, meta
+
+
 def frame_name(iso):
-    return f"frames/{iso[:10].replace('-', '')}-{iso[11:19].replace(':', '')}-v2.bin.gz"          # the suffix changes with the layout
+    return f"frames/{iso[:10].replace('-', '')}-{iso[11:19].replace(':', '')}-v3.bin.gz"          # the suffix changes with the layout
 
 
 def parse_time(s):
@@ -217,7 +282,7 @@ def carry_over(url, out):
 
 
 def grid_meta():
-    return dict(ny=C.NY, nx=C.NX, lat0=C.LAT0, lon0=C.LON0, dd=C.DD, planes=4)          # frames of another layout are not reused
+    return dict(ny=C.NY, nx=C.NX, lat0=C.LAT0, lon0=C.LON0, dd=C.DD, planes=5)          # frames of another layout are not reused
 
 
 def targets(available, have, limit):
@@ -275,8 +340,20 @@ def main(argv=None):
     for name in os.listdir(os.path.join(args.out, "frames")):
         if f"frames/{name}" not in {f["file"] for f in frames}:
             os.remove(os.path.join(args.out, "frames", name))
+    env = None
+    for name in os.listdir(args.out):
+        if name.startswith("env-"):
+            os.remove(os.path.join(args.out, name))
+    if frames:                                               # rebuilt every run, so a code push deploys it even without new radar
+        try:
+            planes, env = build_env(inp, parse_time(frames[-1]["time"]))
+            with open(os.path.join(args.out, env["file"]), "wb") as fh:
+                fh.write(gzip.compress(planes.tobytes(), 6))
+            log(f"  wrote {env['file']} ({os.path.getsize(os.path.join(args.out, env['file'])) / 1e3:.0f} kB)")
+        except Exception as e:                               # noqa: BLE001
+            log(f"environment grid skipped: {type(e).__name__}: {e}")
     with open(os.path.join(args.out, "manifest.json"), "w") as fh:
-        json.dump(dict(updated=f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}", grid=grid_meta(), frames=frames), fh, separators=(",", ":"))
+        json.dump(dict(updated=f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}", grid=grid_meta(), frames=frames, env=env), fh, separators=(",", ":"))
     if out := os.environ.get("GITHUB_OUTPUT"):
         with open(out, "a") as fh:
             fh.write(f"built={'true' if built else 'false'}\n")

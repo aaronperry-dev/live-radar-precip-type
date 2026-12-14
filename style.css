@@ -14,8 +14,13 @@ select, button, summary { font: inherit; color: var(--text); background: var(--b
 main { position: relative; flex: 1; min-height: 0; }
 #map { position: absolute; inset: 0; background: var(--map); }
 #rngTime { flex: 1; min-width: 120px; } #timeLabel { min-width: 215px; font-variant-numeric: tabular-nums; font-weight: 600; }
-#legend { position: absolute; left: 10px; bottom: 22px; z-index: 800; padding: 8px 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; font-size: 11.5px; cursor: pointer; max-width: calc(100% - 20px); }
+#legend { max-height: calc(100% - 40px); overflow: auto; position: absolute; left: 10px; bottom: 22px; z-index: 800; padding: 8px 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; font-size: 11.5px; cursor: pointer; max-width: calc(100% - 20px); }
 #legend.min > :not(.t) { display: none; }
+#legend .keys { display: grid; grid-template-columns: repeat(2, auto); gap: 2px 12px; }
+#legend .keys span { display: flex; align-items: center; gap: 5px; }
+#legend .keys i { width: 14px; height: 10px; flex: none; }
+#legend .bins.wide { width: min(320px, 76vw); }
+#legend .alerts { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; }
 #legend.min .t::after { content: " \25B8"; }
 #legend b.t { display: block; font-size: 13px; margin-bottom: 3px; }
 #legend .row { display: flex; align-items: center; gap: 7px; } #legend .row span { width: 82px; font-weight: 600; }
@@ -32,3 +37,10 @@ main { position: relative; flex: 1; min-height: 0; }
 #about table { width: 100%; border-collapse: collapse; font-size: 12.5px; } #about td { padding: 3px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
 @media (max-width: 700px) { h1 { width: 100%; } .spacer { display: none; } #legend canvas, #legend .ticks { width: 42vw; } #timeLabel { width: 100%; }
   header { gap: 5px 8px; padding: 5px 8px; font-size: 12.5px; } select, button, summary { padding: 2px 8px; min-height: 28px; } #rngOpacity { width: 80px; } }
+#frmFind { display: inline-flex; align-items: center; gap: 5px; }
+#txtFind { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; min-height: 32px; width: 190px; }
+#findMsg { font-size: 12px; color: var(--muted); }
+button:disabled, input:disabled { opacity: .45; cursor: default; }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--text); }
+.al { margin-bottom: 4px; } .al i { display: inline-block; width: 12px; height: 10px; margin-right: 6px; }
+@media (max-width: 700px) { #txtFind { width: 150px; min-height: 28px; font-size: 16px; padding: 1px 8px; } }

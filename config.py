@@ -40,6 +40,17 @@ SNOW_DBZ_CAP = 40.0                  # reflectivity ceiling when snow liquid is 
 DEFAULT_WIND_KT = 5.0                # FRAM wind where RTMA has none
 RATE_MIN, RATE_MAX = 0.001, 20.0     # in/h range of the one-byte log code (app.js holds the same two numbers)
 
+# detailed winter types (detail.py)
+DRIZZLE_DBZ = 20                     # echoes at or above this are not called drizzle
+WET_SNOW_TW = -0.5                   # snow with a surface wet-bulb this warm or warmer is wet snow
+PELLET_LAPSE = 8.0                   # degC/km over the lowest 2 km: convective enough for snow pellets
+PELLET_DBZ = 20
+MIX_PROB = 0.30                      # both types at least this likely: reported as a mix
+
+# environment grid: current-hour model fields everywhere, echo or not
+ENV_NY, ENV_NX, ENV_DD = 700, 1400, 0.05
+ENV_LAT0, ENV_LON0 = 54.975, -129.975          # centre of cell (0, 0)
+
 # surface reports
 OB_RADIUS_KM = 80.0      # search radius
 OB_SCALE_KM = 35.0       # Gaussian distance scale

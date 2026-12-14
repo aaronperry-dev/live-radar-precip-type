@@ -15,10 +15,24 @@
   <span id="status">Loading&hellip;</span>
   <span class="spacer"></span>
   <label>Product
-    <select id="selProduct"><option value="ptype">Radar + Precipitation Type</option><option value="rate">Precipitation Rate (per hour)</option><option value="conf">Type Confidence</option></select></label>
+    <select id="selProduct">
+      <optgroup label="Radar">
+        <option value="ptype">Radar + Precipitation Type</option><option value="detail">Detailed Winter Type</option><option value="rate">Precipitation Rate (per hour)</option><option value="conf">Type Confidence</option></optgroup>
+      <optgroup label="Winter grids (current hour)">
+        <option value="env_type">Type if Precipitation Falls</option><option value="env_tw">Surface Wet-Bulb</option><option value="env_warm">Warm Layer Aloft</option>
+        <option value="env_slr">Snow Ratio</option><option value="env_dgz">Snow Growth Zone</option><option value="env_snowlevel">Snow Level</option></optgroup>
+    </select></label>
+  <form id="frmFind" role="search"><input id="txtFind" type="search" placeholder="City, ZIP or lat, lon" enterkeyhint="search" aria-label="Find a location"><button type="submit">Go</button><span id="findMsg" role="status"></span></form>
+  <select id="selRegion" aria-label="Zoom to a region">
+    <option value="">Zoom to region&hellip;</option><option value="conus">CONUS</option><option value="nne">Northern New England</option><option value="newengland">New England</option>
+    <option value="northeast">Northeast</option><option value="midatlantic">Mid-Atlantic</option><option value="southeast">Southeast</option><option value="midwest">Midwest and Great Lakes</option>
+    <option value="nplains">Northern Plains</option><option value="splains">Southern Plains</option><option value="rockies">Rockies</option><option value="southwest">Southwest</option><option value="northwest">Northwest</option>
+  </select>
   <label class="chk"><input type="checkbox" id="chkFade"> Fade uncertain (&lt;60%)</label>
   <label>Opacity <input type="range" id="rngOpacity" min="30" max="100" value="90"></label>
   <details id="layers"><summary>Layers</summary><div>
+    <label><input type="checkbox" data-al="winter" checked> NWS winter alerts</label>
+    <label><input type="checkbox" data-al="cold"> NWS cold, freeze, frost</label>
     <label><input type="checkbox" data-bm="states" checked> State borders</label>
     <label><input type="checkbox" data-bm="counties"> Counties</label>
     <label><input type="checkbox" data-bm="labels" checked> Place names</label>
