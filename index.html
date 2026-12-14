@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live Radar + Precipitation Type</title>
+<meta name="description" content="CONUS radar with precipitation type: MRMS reflectivity classified from HRRR, RRFS, RTMA, MRMS radar fields, GOES cloud tops and surface reports.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="leaflet.css?v=__V__">
+<link rel="stylesheet" href="style.css?v=__V__">
+</head>
+<body>
+<header>
+  <h1>Live Radar + Precipitation Type</h1>
+  <span id="status">Loading&hellip;</span>
+  <span class="spacer"></span>
+  <label>Product
+    <select id="selProduct"><option value="ptype">Radar + Precipitation Type</option><option value="conf">Type Confidence</option></select></label>
+  <label class="chk"><input type="checkbox" id="chkFade"> Fade uncertain (&lt;60%)</label>
+  <label>Opacity <input type="range" id="rngOpacity" min="30" max="100" value="90"></label>
+  <details id="layers"><summary>Layers</summary><div>
+    <label><input type="checkbox" data-bm="states" checked> State borders</label>
+    <label><input type="checkbox" data-bm="counties"> Counties</label>
+    <label><input type="checkbox" data-bm="labels" checked> Place names</label>
+    <label><input type="checkbox" data-bm="shore" checked> Coastlines</label>
+    <label><input type="checkbox" data-bm="grat"> Lat/lon grid</label>
+  </div></details>
+  <button id="btnTheme" type="button">Dark</button>
+  <button id="btnAbout" type="button">Sources</button>
+</header>
+<main>
+  <div id="map" role="application" aria-label="Radar map"></div>
+  <div id="legend"></div>
+  <div id="tip" hidden></div>
+  <aside id="about" hidden></aside>
+</main>
+<footer>
+  <button id="btnPlay" type="button">Play</button>
+  <button id="btnPrev" type="button" aria-label="Previous frame">&#9664;</button>
+  <input type="range" id="rngTime" min="0" max="0" value="0" aria-label="Frame time">
+  <button id="btnNext" type="button" aria-label="Next frame">&#9654;&#65038;</button>
+  <span id="timeLabel">&ndash;</span>
+</footer>
+<script src="leaflet.js?v=__V__"></script>
+<script src="basemap.js?v=__V__"></script>
+<script src="colors.js?v=__V__"></script>
+<script src="app.js?v=__V__"></script>
+</body>
+</html>
