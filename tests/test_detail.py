@@ -72,14 +72,24 @@ def test_freezing_level_and_growth_zone():
 def test_isolines_sit_where_the_field_crosses_28_and_32():
     lat = 45.0 - np.arange(101) * 0.05                                  # 45 N down to 40 N
     field = np.repeat((42.5 - lat)[:, None], 120, axis=1)               # +2.5 degC at 40 N, -2.5 at 45 N
-    out = dt.isolines(field, 45.0, -100.0, 0.05)
-    for detail in ("coarse", "fine"):
-        for label, level in dt.ISOLINES.items():
-            (line,) = out[detail][label]
-            lats = np.array(line[1::2])
-            assert np.all(np.abs(lats - (40.0 + 2.5 - level)) < 0.03)
+    for key in ("tw", "warm"):
+        out = dt.isolines(field, key, 45.0, -100.0, 0.05)
+        for detail in ("coarse", "fine"):
+            for label, level in dt.ISOLINES[key].items():
+                (line,) = out[detail][label]
+                lats = np.array(line[1::2])
+                assert np.all(np.abs(lats - (40.0 + 2.5 - level)) < 0.03)
+
+
+def test_isolines_for_the_other_grids_use_their_own_levels():
+    field = np.repeat(np.linspace(5.0, 25.0, 101)[:, None], 80, axis=1)          # a snow ratio rising southward
+    out = dt.isolines(field, "slr", 45.0, -100.0, 0.05)
+    assert list(out["fine"]) == ["10", "15", "20"]
+    assert all(len(lines) == 1 for lines in out["fine"].values())
+    assert out["fine"]["10"][0][1] > out["fine"]["15"][0][1] > out["fine"]["20"][0][1]
 
 
 def test_isolines_skip_missing_data():
     field = np.full((40, 40), np.nan)
-    assert all(not lines for level in dt.isolines(field, 45.0, -100.0, 0.05).values() for lines in level.values())
+    for key in dt.ISOLINES:
+        assert all(not lines for level in dt.isolines(field, key, 45.0, -100.0, 0.05).values() for lines in level.values())

@@ -59,8 +59,13 @@ def pack(v, offset, step, have):
     return np.where(have & np.isfinite(v), code, 0).astype(np.uint8)
 
 
-# wet-bulb isolines: degF label -> level in degC
-ISOLINES = {"32": 0.0, "28": -20.0 / 9.0}
+# contour lines: field -> {label: level}, in the units the field arrives in (wet-bulbs degC with degF labels, ratio, feet)
+ISOLINES = {"tw": {"32": 0.0, "28": -20.0 / 9.0},
+            "warm": {"32": 0.0, "28": -20.0 / 9.0},
+            "slr": {"10": 10.0, "15": 15.0, "20": 20.0},
+            "snowlevel": {"1000": 1000.0, "2000": 2000.0, "4000": 4000.0},
+            "dgz": {"2000": 2000.0, "4000": 4000.0}}
+ISO_EXTRA_SMOOTHING = {"slr": 1.5, "snowlevel": 1.5, "dgz": 1.8}          # noisier fields than the wet-bulbs
 # level of detail -> (Gaussian smoothing in grid cells, fewest vertices a line needs); "coarse" is drawn when zoomed out
 ISO_DETAIL = {"coarse": (1.6, 30), "fine": (0.7, 8)}
 
@@ -73,13 +78,13 @@ def smooth(field, sigma):
     return np.where(have, total / np.maximum(weight, 1e-6), np.nan)
 
 
-def isolines(field, lat0, lon0, dd):
-    """{detail: {label: [[lon, lat, lon, lat, ...], ...]}} for a degC field (ny, nx) whose row 0 is north."""
+def isolines(field, key, lat0, lon0, dd):
+    """{detail: {label: [[lon, lat, lon, lat, ...], ...]}} for one field of ISOLINES on a grid (ny, nx) whose row 0 is north."""
     out = {}
     for name, (sigma, fewest) in ISO_DETAIL.items():
-        gen = contour_generator(z=np.ma.masked_invalid(smooth(field, sigma)))
+        gen = contour_generator(z=np.ma.masked_invalid(smooth(field, sigma * ISO_EXTRA_SMOOTHING.get(key, 1.0))))
         out[name] = {}
-        for label, level in ISOLINES.items():
+        for label, level in ISOLINES[key].items():
             lines = []
             for v in gen.lines(level):
                 if len(v) >= fewest:

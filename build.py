@@ -202,13 +202,13 @@ def env_grid():
 
 
 def build_env(inp: Inputs, when):
-    """Current-hour winter fields everywhere on the coarser grid: (planes, wet-bulb isolines, meta).  Plane 0 is the detailed type if precipitation fell there."""
+    """Current-hour winter fields everywhere on the coarser grid: (planes, contour lines, meta).  Plane 0 is the detailed type if precipitation fell there."""
     src = {}
     planes = np.zeros((1 + len(dt.ENV_PLANES), C.ENV_NY * C.ENV_NX), np.uint8)
     glat = C.ENV_LAT0 - np.arange(C.ENV_NY) * C.ENV_DD
     glon = C.ENV_LON0 + np.arange(C.ENV_NX) * C.ENV_DD
     rows = max(1, BLOCK // C.ENV_NX)
-    wetbulb = {key: np.full(C.ENV_NY * C.ENV_NX, np.nan, np.float32) for key in ("tw", "warm")}          # unrounded, for the isolines
+    contoured = {key: np.full(C.ENV_NY * C.ENV_NX, np.nan, np.float32) for key in dt.ISOLINES}          # unrounded, for the contour lines
     for j0 in range(0, C.ENV_NY, rows):
         lat = np.repeat(glat[j0:j0 + rows], C.ENV_NX)
         lon = np.tile(glon, len(lat) // C.ENV_NX)
@@ -243,21 +243,24 @@ def build_env(inp: Inputs, when):
 
         tw = mean(lambda r: r["tw_sfc"])
         ground = mean(lambda r: r["zg"])
+        frz = mean(lambda r: r["frz"])
         fields = dict(tw=tw, warm=mean(lambda r: r["warm"]), slr=rt.kuchera_slr(mean(lambda r: r["tmax"])),
-                      dgz=mean(lambda r: r["dgz"]) * 3.28084, snowlevel=(ground + mean(lambda r: r["frz"])) * 3.28084)
+                      dgz=mean(lambda r: r["dgz"]) * 3.28084, snowlevel=(ground + frz) * 3.28084)
         kind = dt.detail(probs, tw, mean(lambda r: r["lapse"]), mean(lambda r: r["drizzle"]) >= 0.5, mean(lambda r: r["moist"]) >= 0.5)
         planes[0, s] = np.where(have, kind, 0)
-        for key in wetbulb:
-            wetbulb[key][s] = np.where(have, fields[key], np.nan)
+        # a snow ratio only where it could snow; a snow level line only where the freezing level is off the ground (else it would trace terrain)
+        where = dict(slr=have & (tw <= 1.5), snowlevel=have & (frz > 0))
+        for key in contoured:
+            contoured[key][s] = np.where(where.get(key, have), fields[key], np.nan)
         # stored rounded down, so a color class never reads warmer than the value: surface in degF, aloft in degC
         fields["tw"] = np.floor((tw * 1.8 + 32.0) * 2.0) / 2.0
         fields["warm"] = np.floor(fields["warm"] * 4.0) / 4.0
         for k, (key, offset, step) in enumerate(dt.ENV_PLANES, start=1):
-            planes[k, s] = dt.pack(fields[key], offset, step, have & (tw <= 1.5) if key == "slr" else have)          # a snow ratio only where it could snow
+            planes[k, s] = dt.pack(fields[key], offset, step, where["slr"] if key == "slr" else have)
     meta = dict(time=f"{when:%Y-%m-%dT%H:%M:%SZ}", grid=env_grid(), sources=src,
                 planes={key: dict(plane=k, offset=o, step=st) for k, (key, o, st) in enumerate(dt.ENV_PLANES, start=1)},
                 file=f"env-{when:%Y%m%d-%H%M%S}-v2.bin.gz", lines=f"env-{when:%Y%m%d-%H%M%S}-lines.json.gz")
-    lines = {key: dt.isolines(v.reshape(C.ENV_NY, C.ENV_NX), C.ENV_LAT0, C.ENV_LON0, C.ENV_DD) for key, v in wetbulb.items()}
+    lines = {key: dt.isolines(v.reshape(C.ENV_NY, C.ENV_NX), key, C.ENV_LAT0, C.ENV_LON0, C.ENV_DD) for key, v in contoured.items()}
     return planes, lines, meta
 
 

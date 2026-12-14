@@ -6,7 +6,7 @@ const $ = (s) => document.querySelector(s);
 const TYPES = ['rain', 'snow', 'sleet', 'zr'];
 const TYPE_LABEL = ['Rain', 'Snow', 'Sleet', 'Freezing rain'];
 const CONF_COLORS = ['#d73027', '#fc8d59', '#fee08b', '#d9ef8b', '#91cf60', '#1a9850'];          // 25-100 %, six equal classes
-const S = { man: null, i: 0, playing: false, product: 'ptype', fade: false, opacity: 0.9, cur: null, env: null };
+const S = { man: null, i: 0, playing: false, product: 'ptype', fade: false, opacity: 0.9, cur: null, env: null, lines: null, over: new Set() };
 const isEnv = () => S.product.startsWith('env_');
 
 const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -53,8 +53,17 @@ const ENV = {
   env_snowlevel: { key: 'snowlevel', name: 'Snow level', title: 'Snow Level (ft above sea level)', text: (v) => `${v.toLocaleString('en-US')} ft`, below: '<500',
     edges: [-999, 500, 1000, 2000, 3000, 4000, 6000, 8000, 10000], colors: ['#081d58', '#253494', '#225ea8', '#1d91c0', '#41b6c4', '#7fcdbb', '#c7e9b4', '#edf8b1', '#ffffd9'] },
 };
-// wet-bulb isolines, keyed by their degF value
-const ISO = [{ key: '32', color: '#e31a1c', text: '32°F (0°C) wet-bulb' }, { key: '28', color: '#1f4fd8', text: '28°F (-2.2°C) wet-bulb' }];
+// contour lines, drawn bottom to top.  Levels are [key in the data, color, tag on the line, name in the legend]
+const RED = '#e31a1c', BLUE = '#1f4fd8';
+const CONTOURS = {
+  dgz: { name: 'Growth zone', width: 1.8, levels: [['2000', '#35978f', 'DGZ 2k', '2k ft'], ['4000', '#01665e', 'DGZ 4k', '4k ft']] },
+  snowlevel: { name: 'Snow level', width: 1.8, levels: [['1000', '#bf812d', 'SL 1k', '1k'], ['2000', '#8c510a', 'SL 2k', '2k'], ['4000', '#543005', 'SL 4k', '4k ft']] },
+  slr: { name: 'Snow ratio', width: 1.8, levels: [['10', '#807dba', '10:1', '10:1'], ['15', '#6a51a3', '15:1', '15:1'], ['20', '#3f007d', '20:1', '20:1']] },
+  warm: { name: 'Aloft Tw', width: 2.2, dash: [9, 5], levels: [['28', BLUE, '28°F aloft', '28°F'], ['32', RED, '32°F aloft', '32°F']] },
+  tw: { name: 'Surface Tw', width: 2.2, levels: [['28', BLUE, '28°F', '28°F'], ['32', RED, '32°F', '32°F']] },
+};
+// what is on: the boxes ticked under Layers, plus a wet-bulb grid's own lines while it is the product
+const shownContours = () => Object.keys(CONTOURS).filter((k) => S.over.has(k) || (isEnv() && ENV[S.product].iso === k));
 const classOf = (edges, v) => { let k = -1; while (k + 1 < edges.length && v >= edges[k + 1]) k++; return k; };
 const envValue = (spec, meta, code) => { const q = meta.planes[spec.key], v = (code - 1) * q.step + q.offset; return v; };
 
@@ -79,56 +88,71 @@ isoCanvas.style.position = 'absolute';
 map.getPane('iso').appendChild(isoCanvas);
 
 // the lines are smoothed more for the wide view than close in; labels sit on the lines in small tags
+let isoDrawn = '';          // what the line canvas holds, so that looping the radar does not redo it every frame
 function drawIso(w, h) {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = window.devicePixelRatio || 1, on = S.lines ? shownContours() : [], at = map.getCenter();
+  const state = [at.lat, at.lng, map.getZoom(), w, h, dpr, S.lines && S.lines.file, ...on].join();
+  if (state === isoDrawn) return;
+  isoDrawn = state;
   isoCanvas.width = w * dpr; isoCanvas.height = h * dpr;
   isoCanvas.style.width = `${w}px`; isoCanvas.style.height = `${h}px`;
   L.DomUtil.setPosition(isoCanvas, map.containerPointToLayerPoint([0, 0]));
-  const spec = isEnv() && ENV[S.product], set = spec && spec.iso && S.env && S.env.lines && S.env.lines[spec.iso];
-  if (!set) return;
-  const lines = set[map.getZoom() < 6.5 ? 'coarse' : 'fine'], ctx = isoCanvas.getContext('2d'), view = map.getBounds().pad(0.1), labels = [];
+  if (!on.length) return;
+  const zoom = map.getZoom(), wide = zoom < 4.5, ctx = isoCanvas.getContext('2d'), view = map.getBounds().pad(0.1), tags = [];
   ctx.scale(dpr, dpr);
-  ctx.lineJoin = ctx.lineCap = 'round';
-  const wide = map.getZoom() < 4.5, smallest = wide ? 28 : 14;          // pixels across before a line is worth drawing
-  for (const { key, color } of [...ISO].reverse()) {          // 28 first, so 32 is on top where they crowd
-    const paths = [];
-    for (const line of lines[key]) {
-      if (!line.box) {
-        let [a, b, c, d] = [999, 999, -999, -999];
-        for (let i = 0; i < line.length; i += 2) { a = Math.min(a, line[i]); c = Math.max(c, line[i]); b = Math.min(b, line[i + 1]); d = Math.max(d, line[i + 1]); }
-        line.box = [a, b, c, d];
+  ctx.lineJoin = 'round';
+  for (const field of on) {
+    const spec = CONTOURS[field], set = S.lines.sets[field];
+    if (!set) continue;
+    const lines = set[zoom < 6.5 ? 'coarse' : 'fine'], scale = wide ? 0.6 : 1;
+    const smallest = (wide ? 28 : 14) * (spec.width < 2 ? 2 : 1);          // pixels across before a line is worth drawing
+    for (const [key, color, tag] of spec.levels) {
+      const paths = [];
+      for (const line of lines[key] || []) {
+        if (!line.box) {
+          let [a, b, c, d] = [999, 999, -999, -999];
+          for (let i = 0; i < line.length; i += 2) { a = Math.min(a, line[i]); c = Math.max(c, line[i]); b = Math.min(b, line[i + 1]); d = Math.max(d, line[i + 1]); }
+          line.box = [a, b, c, d];
+        }
+        const [a, b, c, d] = line.box;
+        if (c < view.getWest() || a > view.getEast() || d < view.getSouth() || b > view.getNorth()) continue;
+        const nw = map.latLngToContainerPoint([d, a]), se = map.latLngToContainerPoint([b, c]);
+        if (Math.max(se.x - nw.x, se.y - nw.y) < smallest) continue;
+        const pts = [];
+        for (let i = 0; i < line.length; i += 2) pts.push(map.latLngToContainerPoint([line[i + 1], line[i]]));
+        paths.push(pts);
       }
-      const [a, b, c, d] = line.box;
-      if (c < view.getWest() || a > view.getEast() || d < view.getSouth() || b > view.getNorth()) continue;
-      const pts = [];
-      for (let i = 0; i < line.length; i += 2) pts.push(map.latLngToContainerPoint([line[i + 1], line[i]]));
-      const nw = map.latLngToContainerPoint([d, a]), se = map.latLngToContainerPoint([b, c]);
-      if (Math.max(se.x - nw.x, se.y - nw.y) >= smallest) paths.push(pts);
+      const stroke = (style, width, dash, cap) => {
+        ctx.strokeStyle = style; ctx.lineWidth = width; ctx.lineCap = cap; ctx.setLineDash(dash); ctx.beginPath();
+        for (const pts of paths) pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.stroke();
+      };
+      stroke('rgba(255,255,255,0.9)', (spec.width + 2.4) * scale, [], 'round');          // pale casing keeps the line readable over radar or fill
+      stroke(color, spec.width * scale, spec.dash || [], spec.dash ? 'butt' : 'round');
+      tags.push({ paths, color, tag });
     }
-    const stroke = (style, width) => {
-      ctx.strokeStyle = style; ctx.lineWidth = width; ctx.beginPath();
-      for (const pts of paths) pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-      ctx.stroke();
-    };
-    stroke('rgba(255,255,255,0.9)', wide ? 2.6 : 4.6);          // pale casing keeps the line readable over any fill
-    stroke(color, wide ? 1.3 : 2.2);
+  }
+  ctx.setLineDash([]);
+  // tags go on after all the lines; the fields drawn last (wet-bulbs) get first pick of the room
+  const placed = [], every = wide ? 500 : 340;
+  ctx.font = '700 11px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const { paths, color, tag } of tags.reverse()) {
+    const bw = ctx.measureText(tag).width + 10;
     for (const pts of paths) {
-      let run = 220;          // pixels along the line since the last tag
+      let run = every - 120;          // pixels along the line since the last tag
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i], q = pts[i - 1];
         run += Math.hypot(p.x - q.x, p.y - q.y);
-        if (run < (wide ? 500 : 340) || p.x < 30 || p.x > w - 30 || p.y < 20 || p.y > h - 20 || labels.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 90)) continue;
-        labels.push({ x: p.x, y: p.y, color, text: `${key}°F` });
+        if (run < every || p.x < 40 || p.x > w - 40 || p.y < 20 || p.y > h - 20 || placed.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 90)) continue;
+        placed.push({ x: p.x, y: p.y, color, tag, bw });
         run = 0;
       }
     }
   }
-  ctx.font = '700 11px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const t of labels) {
-    const bw = ctx.measureText(t.text).width + 10;
+  for (const t of placed) {
     ctx.fillStyle = '#fff'; ctx.strokeStyle = t.color; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.roundRect(t.x - bw / 2, t.y - 8, bw, 16, 8); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y + 0.5);
+    ctx.beginPath(); ctx.roundRect(t.x - t.bw / 2, t.y - 8, t.bw, 16, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = t.color; ctx.fillText(t.tag, t.x, t.y + 0.5);
   }
 }
 
@@ -196,25 +220,40 @@ let queued = false;
 const redraw = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } };
 map.on('moveend resize', () => { const c = map.getCenter(); history.replaceState(null, '', `#${c.lat.toFixed(3)},${c.lng.toFixed(3)},${map.getZoom()}`); redraw(); });
 map.on('movestart zoomstart', () => { $('#tip').hidden = true; });
-map.on('zoomstart', () => { for (const c of [canvas, isoCanvas]) c.getContext('2d').clearRect(0, 0, c.width, c.height); });
+map.on('zoomstart', () => { isoDrawn = ''; for (const c of [canvas, isoCanvas]) c.getContext('2d').clearRect(0, 0, c.width, c.height); });
 
 // ---------------------------------------------------------------- frames
 const gunzip = async (buf) => new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
+// the contour lines of the current model hour, fetched only once something needs them
+let linesJob = null;
+function loadLines() {
+  const meta = S.man && S.man.env;
+  if (!meta || !meta.lines) return Promise.resolve();
+  if (linesJob && linesJob.file === meta.lines) return linesJob.done;
+  const job = linesJob = { file: meta.lines };
+  job.done = (async () => {
+    try {
+      const r = await fetch('data/' + meta.lines);
+      if (!r.ok) throw new Error(`${meta.lines} ${r.status}`);
+      const sets = JSON.parse(new TextDecoder().decode(await gunzip(await r.arrayBuffer())));
+      if (linesJob !== job) return;          // a newer hour was asked for meanwhile
+      S.lines = { file: meta.lines, time: meta.time, sets };
+      legend(); redraw();
+    } catch (e) { console.warn(e); if (linesJob === job) linesJob = null; }          // try again next time
+  })();
+  return job.done;
+}
+
 async function loadEnv() {
   const meta = S.man && S.man.env;
   if (!meta) { S.env = null; $('#timeLabel').textContent = 'No model grid in this update'; redraw(); return; }
+  if (shownContours().length) loadLines();
   if (!S.env || S.env.meta.file !== meta.file) {
     try {
       const r = await fetch('data/' + meta.file);
       if (!r.ok) throw new Error(`${meta.file} ${r.status}`);
-      const planes = await gunzip(await r.arrayBuffer());
-      let lines = null;
-      try {          // the fill is still useful if the lines cannot be had
-        const l = await fetch('data/' + meta.lines);
-        if (l.ok) lines = JSON.parse(new TextDecoder().decode(await gunzip(await l.arrayBuffer())));
-      } catch (e) { console.warn(e); }
-      S.env = { planes, meta, lines };
+      S.env = { planes: await gunzip(await r.arrayBuffer()), meta };
     } catch (e) { console.warn(e); $('#timeLabel').textContent = 'Could not load the model grid'; return; }
   }
   if (isEnv()) { $('#timeLabel').textContent = `Model grid · ${fmt(new Date(meta.time), 'America/New_York')} ET`; redraw(); about(); }
@@ -274,7 +313,7 @@ async function refresh() {
     status();
     const j = man.frames.findIndex((f) => f.time === here);
     if (!S.playing) await show(atEnd || j < 0 ? man.frames.length - 1 : j);
-    if (isEnv()) await loadEnv();
+    if (isEnv()) await loadEnv(); else if (S.over.size) await loadLines();
   } catch (e) { if (!S.man) $('#status').textContent = 'No data yet: run the "Update radar" workflow'; else status(); }
 }
 
@@ -283,7 +322,15 @@ function legend() {
   const el = $('#legend');
   const swatches = (names, colors) => '<div class="keys">' + names.map((t, k) => `<span><i style="background:${colors[k]}"></i>${t}</span>`).join('') + '</div>';
   const bins = (labels, colors) => '<div class="bins wide">' + labels.map((t, k) => `<i><b style="background:${colors[k]}"></b>${t}</i>`).join('') + '</div>';
-  const done = (html) => { el.innerHTML = html + alertKey(); };
+  const lineKey = () => {
+    const on = shownContours().reverse();
+    if (!on.length) return '';
+    const when = S.lines ? `, ${fmt(new Date(S.lines.time), 'America/New_York')} ET` : '';
+    return `<div class="lines"><div><span>Model lines${when}</span></div>` + on.map((k) => `<div><span>${CONTOURS[k].name}</span>`
+      + CONTOURS[k].levels.slice().sort((a, b) => (k === 'tw' || k === 'warm' ? b[0] - a[0] : a[0] - b[0]))
+        .map(([, color, , text]) => `<span><i style="background:${CONTOURS[k].dash ? `repeating-linear-gradient(90deg,${color} 0 5px,#fff 5px 8px)` : color}"></i>${text}</span>`).join('') + '</div>').join('') + '</div>';
+  };
+  const done = (html) => { el.innerHTML = html + lineKey() + alertKey(); };
   if (S.product === 'detail' || S.product === 'env_type') {
     done(`<b class="t">${S.product === 'detail' ? 'Precipitation Type' : ENV.env_type.title}</b>` + swatches(KIND_NAME.slice(1), KIND_COLOR.slice(1)));
     return;
@@ -291,8 +338,7 @@ function legend() {
   if (isEnv()) {
     const spec = ENV[S.product];
     const marks = spec.labels || spec.edges.map((v, k) => (k === 0 && spec.below ? spec.below : spec.key === 'dgz' || spec.key === 'snowlevel' ? (v >= 1000 ? `${v / 1000}k` : v) : v));
-    const key = spec.iso ? ISO.map((l) => `<div class="row"><i class="iso" style="background:${l.color}"></i>${l.text}</div>`).join('') : '';
-    done(`<b class="t">${spec.title}</b>` + bins(marks, spec.colors) + key);
+    done(`<b class="t">${spec.title}</b>` + bins(marks, spec.colors));
     return;
   }
   if (S.product === 'rate') {
@@ -304,11 +350,10 @@ function legend() {
     done('<b class="t">Probability of the Type Shown</b>' + CONF_COLORS.map((c, k) => `<div class="row"><i style="width:14px;height:10px;background:${c}"></i>${Math.round(25 + 12.5 * k)}–${Math.round(37.5 + 12.5 * k)}%</div>`).join(''));
     return;
   }
-  el.innerHTML = alertKey() + '<b class="t">Reflectivity (dBZ) by Precipitation Type</b>' + TYPE_LABEL.map((l, k) => `<div class="row"><span>${l}</span><canvas data-k="${k}" width="${REFL_N}" height="1"></canvas></div>`).join('')
+  el.innerHTML = '<b class="t">Reflectivity (dBZ) by Precipitation Type</b>' + TYPE_LABEL.map((l, k) => `<div class="row"><span>${l}</span><canvas data-k="${k}" width="${REFL_N}" height="1"></canvas></div>`).join('')
     + '<div class="ticks">' + [10, 20, 30, 40, 50, 60, 70].map((v) => `<i style="left:${(100 * (v - REFL_MIN)) / REFL_N}%">${v}</i>`).join('') + '</div>';
   for (const c of el.querySelectorAll('canvas')) { const x = c.getContext('2d'); REFL_BY_TYPE[TYPES[+c.dataset.k]].forEach((col, i) => { x.fillStyle = col; x.fillRect(i, 0, 1, 1); }); }
-  const key = el.querySelector('.alerts');
-  if (key) el.appendChild(key);          // the canvases above are filled first; the alert key goes underneath
+  el.insertAdjacentHTML('beforeend', lineKey() + alertKey());          // added after, so the filled canvases are left alone
 }
 
 function about() {
@@ -525,6 +570,14 @@ $('#frmFind').onsubmit = async (e) => {
   $('#txtFind').blur();
 };
 
+for (const c of document.querySelectorAll('[data-ov]')) {
+  c.checked = false;          // browsers like to restore ticks on reload
+  c.onchange = async () => {
+    S.over[c.checked ? 'add' : 'delete'](c.dataset.ov);
+    legend(); redraw();
+    if (c.checked) await loadLines();
+  };
+}
 for (const c of document.querySelectorAll('[data-al]')) c.onchange = () => { A.on[c.dataset.al] = c.checked; map.closePopup(); drawAlerts(); };
 $('#legend').onclick = () => $('#legend').classList.toggle('min');
 if (matchMedia('(max-width: 700px)').matches) $('#legend').classList.add('min');

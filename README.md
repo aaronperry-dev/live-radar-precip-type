@@ -57,6 +57,10 @@ The **Precipitation Type** view refines the four classes on radar echoes: rain, 
 
 The **Winter grids** are the current hour everywhere, echo or not, from HRRR and RRFS with RTMA at the surface, on a 0.05 degree grid: type if precipitation falls, surface wet-bulb, warmest wet-bulb aloft, Kuchera snow ratio, saturated -12 to -18 C depth and snow level. They are not a forecast. Both wet-bulb grids carry a red 32 F (0 C) line and a blue 28 F (-2.2 C) line, contoured from smoothed fields (more smoothing when zoomed out). Color ramps are ColorBrewer.
 
+### Contour lines over the radar
+
+Under **Layers**, any of these can be drawn as lines (no fill) on top of the radar, precipitation type, rate, confidence or any winter grid: surface wet-bulb (32 F red, 28 F blue), warmest wet-bulb aloft (the same, dashed), snow ratio (10, 15, 20 to 1), snow level (1,000, 2,000, 4,000 ft) and snow growth zone depth (2,000, 4,000 ft). Lines are for the current model hour only, so they stay put while the radar loops; the legend shows their time.
+
 Where a model column has no saturated air at all but radar shows precipitation, ice aloft is now assumed. The unmodified scheme would call that freezing rain or rain.
 
 ## Map tools

@@ -20,7 +20,14 @@ main { position: relative; flex: 1; min-height: 0; }
 #legend .keys span { display: flex; align-items: center; gap: 5px; }
 #legend .keys i { width: 14px; height: 10px; flex: none; }
 #legend .bins.wide { width: min(320px, 76vw); }
-#legend .iso { width: 22px; height: 3px; flex: none; box-shadow: 0 0 0 1.5px #fff; margin: 0 2px; }
+#layers b { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.ln { display: inline-block; width: 20px; height: 3px; margin: 0 6px 0 2px; vertical-align: middle; box-shadow: 0 0 0 1px #fff; }
+.ln.tw { background: linear-gradient(90deg, #e31a1c 50%, #1f4fd8 50%); }
+.ln.warm { background: repeating-linear-gradient(90deg, #e31a1c 0 4px, #fff 4px 6px, #1f4fd8 6px 10px, #fff 10px 12px); }
+.ln.slr { background: #6a51a3; } .ln.snowlevel { background: #8c510a; } .ln.dgz { background: #01665e; }
+#legend .lines { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; }
+#legend .lines div { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; } #legend .lines div > span:first-child { min-width: 78px; font-weight: 600; }
+#legend .lines i { display: inline-block; width: 18px; height: 3px; margin-right: 4px; vertical-align: middle; box-shadow: 0 0 0 1px #fff; }
 #legend .alerts { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; }
 #legend.min .t::after { content: " \25B8"; }
 #legend b.t { display: block; font-size: 13px; margin-bottom: 3px; }
