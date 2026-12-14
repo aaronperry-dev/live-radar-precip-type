@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import numpy as np
+from contourpy import contour_generator
+from scipy.ndimage import gaussian_filter
 
 import config as C
 
@@ -45,8 +47,8 @@ def detail(probs, tw_sfc, lapse, drizzle, moist, dbz=None, warm_top=None):
 
 
 # environment grid planes after the type code: value -> byte is round((value - offset) / step) + 1, and 0 means no data
-ENV_PLANES = (("tw", -50.0, 0.5),          # surface wet-bulb, degC
-              ("warm", -50.0, 0.5),        # warmest wet-bulb aloft, degC
+ENV_PLANES = (("tw", -40.0, 0.5),          # surface wet-bulb, degF (in degF so 28 and 32 fall exactly on steps)
+              ("warm", -35.0, 0.25),        # warmest wet-bulb aloft, degC
               ("slr", 0.0, 0.25),          # Kuchera snow-to-liquid ratio
               ("dgz", 0.0, 100.0),         # snow growth zone depth, ft
               ("snowlevel", -500.0, 100.0))          # highest wet-bulb 0 degC (the ground where all colder), ft above sea level
@@ -55,3 +57,33 @@ ENV_PLANES = (("tw", -50.0, 0.5),          # surface wet-bulb, degC
 def pack(v, offset, step, have):
     code = np.clip(np.rint((np.nan_to_num(v) - offset) / step) + 1, 1, 255)
     return np.where(have & np.isfinite(v), code, 0).astype(np.uint8)
+
+
+# wet-bulb isolines: degF label -> level in degC
+ISOLINES = {"32": 0.0, "28": -20.0 / 9.0}
+# level of detail -> (Gaussian smoothing in grid cells, fewest vertices a line needs); "coarse" is drawn when zoomed out
+ISO_DETAIL = {"coarse": (1.6, 30), "fine": (0.7, 8)}
+
+
+def smooth(field, sigma):
+    """Gaussian smoothing that ignores NaN (no data) and keeps it NaN."""
+    have = np.isfinite(field)
+    total = gaussian_filter(np.where(have, field, 0.0), sigma)
+    weight = gaussian_filter(have.astype(np.float32), sigma)
+    return np.where(have, total / np.maximum(weight, 1e-6), np.nan)
+
+
+def isolines(field, lat0, lon0, dd):
+    """{detail: {label: [[lon, lat, lon, lat, ...], ...]}} for a degC field (ny, nx) whose row 0 is north."""
+    out = {}
+    for name, (sigma, fewest) in ISO_DETAIL.items():
+        gen = contour_generator(z=np.ma.masked_invalid(smooth(field, sigma)))
+        out[name] = {}
+        for label, level in ISOLINES.items():
+            lines = []
+            for v in gen.lines(level):
+                if len(v) >= fewest:
+                    xy = np.column_stack([lon0 + v[:, 0] * dd, lat0 - v[:, 1] * dd])
+                    lines.append(np.round(xy, 3).ravel().tolist())
+            out[name][label] = lines
+    return out

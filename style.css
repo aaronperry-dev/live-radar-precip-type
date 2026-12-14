@@ -20,6 +20,7 @@ main { position: relative; flex: 1; min-height: 0; }
 #legend .keys span { display: flex; align-items: center; gap: 5px; }
 #legend .keys i { width: 14px; height: 10px; flex: none; }
 #legend .bins.wide { width: min(320px, 76vw); }
+#legend .iso { width: 22px; height: 3px; flex: none; box-shadow: 0 0 0 1.5px #fff; margin: 0 2px; }
 #legend .alerts { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; }
 #legend.min .t::after { content: " \25B8"; }
 #legend b.t { display: block; font-size: 13px; margin-bottom: 3px; }

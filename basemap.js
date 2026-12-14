@@ -6,7 +6,7 @@
  *   - Order, bottom to top: ocean, land, model-terrain relief, lakes, rivers, coast  |  (above the weather raster) graticule, counties, states and provinces,
  *     the international border, then labels.  Boundaries and labels sit above the data so they stay readable; the base stays quiet so the data leads.
  *   - Line hierarchy by weight, value and casing: international border > state/province > county.  The border is dark with a pale casing, states are
- *     mid-grey, counties thin and faint, and county lines only appear from zoom 6, where they stop being a texture.
+ *     mid-grey, counties thin and faint (fainter still below zoom 6).
  *   - Places are tiered by population and shown as zoom allows; labels have halos and are placed greedily in priority order (country, state or province,
  *     water, capitals, then cities by size) so a label that would overlap a more important one is dropped rather than stacked.
  *   - Water names are italic in blue, region names are spaced capitals, so type alone says what a label is.
@@ -34,7 +34,7 @@
   const FONT = '"Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif';
 
   let map = null, data = null, baseCv = null, topCv = null, relief = null, pending = 0;
-  const opt = { theme: 'light', vector: true, states: true, counties: false, labels: true, relief: false, grat: false, shore: true };
+  const opt = { theme: 'light', vector: true, states: true, counties: true, labels: true, relief: false, grat: false, shore: true };
   BM.opt = opt;
 
   // ------------------------------------------------------------------------------------------------ data prep
@@ -242,7 +242,11 @@
     if (!data) return;
     if (opt.grat) drawGraticule(g, T);
     const k = Math.max(0, z - 5);
-    if (opt.counties && z >= 6) strokeAll(ctx, data.counties, g, { strokeStyle: T.county, lineWidth: 0.55 + 0.07 * k, lineJoin: 'round' });
+    if (opt.counties) {
+      ctx.globalAlpha = z >= 6 ? 1 : 0.7;          // zoomed far out they are a light texture
+      strokeAll(ctx, data.counties, g, { strokeStyle: T.county, lineWidth: z >= 6 ? 0.55 + 0.07 * k : 0.4, lineJoin: 'round' });
+      ctx.globalAlpha = 1;
+    }
     // shorelines (ocean coast, Great Lakes and the other lakes) sit above the weather layer so they stay visible on every base map, under the political lines
     if (opt.shore) {
       const lk = data.lakes.filter((l) => l.z <= z + 0.01), w = 0.95 + 0.12 * k;

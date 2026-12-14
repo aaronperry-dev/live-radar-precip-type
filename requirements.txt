@@ -1,5 +1,6 @@
 numpy
 scipy
+contourpy
 pygrib
 requests
 netCDF4

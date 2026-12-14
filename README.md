@@ -51,11 +51,11 @@ The intensity at the frame time as inches per hour. It is not an accumulation. L
 
 FRAM inputs are limited here: rate at least 0.02 in/h, wet-bulb no colder than -10 C, ratio no higher than 1/0.917.
 
-## Detailed types and winter grids (`detail.py`)
+## Precipitation Type and winter grids (`detail.py`)
 
-The **Detailed Winter Type** view refines the four classes on radar echoes: rain, drizzle, freezing drizzle, freezing rain, sleet, snow, wet snow, snow pellets and three mixes. These are rules of thumb that have not been verified.
+The **Precipitation Type** view refines the four classes on radar echoes: rain, drizzle, freezing drizzle, freezing rain, sleet, snow, wet snow, snow pellets and three mixes. These are rules of thumb that have not been verified.
 
-The **Winter grids** are the current hour everywhere, echo or not, from HRRR and RRFS with RTMA at the surface, on a 0.05 degree grid: type if precipitation falls, surface wet-bulb, warmest wet-bulb aloft, Kuchera snow ratio, saturated -12 to -18 C depth and snow level. They are not a forecast.
+The **Winter grids** are the current hour everywhere, echo or not, from HRRR and RRFS with RTMA at the surface, on a 0.05 degree grid: type if precipitation falls, surface wet-bulb, warmest wet-bulb aloft, Kuchera snow ratio, saturated -12 to -18 C depth and snow level. They are not a forecast. Both wet-bulb grids carry a red 32 F (0 C) line and a blue 28 F (-2.2 C) line, contoured from smoothed fields (more smoothing when zoomed out). Color ramps are ColorBrewer.
 
 Where a model column has no saturated air at all but radar shows precipitation, ice aloft is now assumed. The unmodified scheme would call that freezing rain or rain.
 

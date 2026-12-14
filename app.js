@@ -41,23 +41,26 @@ const KIND = KIND_COLOR.map((h) => (h ? pack(rgb(h)) : 0));
 // current-hour grids: a value below the first edge is not drawn; `below` labels an open-ended first class
 const ENV = {
   env_type: { name: 'Precip type', title: 'Type if Precipitation Falls (model)' },
-  env_tw: { key: 'tw', name: 'Surface wet-bulb', title: 'Surface Wet-Bulb (°F)', conv: (c) => c * 1.8 + 32, text: (v) => `${v.toFixed(0)} °F`, below: '<10',
-    edges: [-999, 10, 20, 24, 28, 30, 32, 34, 36, 40, 50], colors: ['#08306b', '#08519c', '#2171b5', '#4292c6', '#9ecae1', '#deebf7', '#fee8c8', '#fdbb84', '#fc8d59', '#e34a33', '#b30000'] },
-  env_warm: { key: 'warm', name: 'Warm layer aloft', title: 'Warmest Wet-Bulb Aloft (°C)', text: (v) => `${v.toFixed(1)} °C`, below: '<-8',
-    edges: [-999, -8, -4, -2, 0, 1, 2, 3, 5, 8], colors: ['#2166ac', '#4393c3', '#92c5de', '#d1e5f0', '#fee391', '#fec44f', '#fe9929', '#ec7014', '#cc4c02', '#8c2d04'] },
+  // ramps are ColorBrewer: RdBu and RdYlBu diverge at freezing, BuPu, Purples and YlGnBu run one way
+  env_tw: { key: 'tw', name: 'Surface wet-bulb', title: 'Surface Wet-Bulb (°F)', iso: 'tw', text: (v) => `${Math.floor(v)} °F`, below: '<10',
+    edges: [-999, 10, 20, 24, 28, 30, 32, 34, 36, 40, 50], colors: ['#053061', '#2166ac', '#4393c3', '#92c5de', '#d1e5f0', '#f7f7f7', '#fddbc7', '#f4a582', '#d6604d', '#b2182b', '#67001f'] },
+  env_warm: { key: 'warm', name: 'Warm layer aloft', title: 'Warmest Wet-Bulb Aloft (°C)', iso: 'warm', text: (v) => `${v.toFixed(1)} °C`, labels: ['<-8', -8, -4, -2.2, 0, 1, 2, 3, 5, 8],
+    edges: [-999, -8, -4, -2.25, 0, 1, 2, 3, 5, 8], colors: ['#4575b4', '#74add1', '#abd9e9', '#e0f3f8', '#ffffbf', '#fee090', '#fdae61', '#f46d43', '#d73027', '#a50026'] },
   env_slr: { key: 'slr', name: 'Snow ratio', title: 'Snow-to-Liquid Ratio (Kuchera)', text: (v) => `${v.toFixed(0)}:1`,
-    edges: [3, 8, 10, 12, 15, 18, 22], colors: ['#c7e9b4', '#7fcdbb', '#41b6c4', '#1d91c0', '#225ea8', '#253494', '#081d58'] },
+    edges: [3, 8, 10, 12, 15, 18, 22], colors: ['#bfd3e6', '#9ebcda', '#8c96c6', '#8c6bb1', '#88419d', '#810f7c', '#4d004b'] },
   env_dgz: { key: 'dgz', name: 'Snow growth zone', title: 'Saturated Snow Growth Zone Depth (ft)', text: (v) => `${v.toLocaleString('en-US')} ft`,
     edges: [500, 1000, 2000, 3000, 4000, 6000], colors: ['#dadaeb', '#bcbddc', '#9e9ac8', '#807dba', '#6a51a3', '#3f007d'] },
   env_snowlevel: { key: 'snowlevel', name: 'Snow level', title: 'Snow Level (ft above sea level)', text: (v) => `${v.toLocaleString('en-US')} ft`, below: '<500',
-    edges: [-999, 500, 1000, 2000, 3000, 4000, 6000, 8000, 10000], colors: ['#440154', '#472d7b', '#3b528b', '#2c728e', '#21918c', '#28ae80', '#5ec962', '#addc30', '#fde725'] },
+    edges: [-999, 500, 1000, 2000, 3000, 4000, 6000, 8000, 10000], colors: ['#081d58', '#253494', '#225ea8', '#1d91c0', '#41b6c4', '#7fcdbb', '#c7e9b4', '#edf8b1', '#ffffd9'] },
 };
+// wet-bulb isolines, keyed by their degF value
+const ISO = [{ key: '32', color: '#e31a1c', text: '32°F (0°C) wet-bulb' }, { key: '28', color: '#1f4fd8', text: '28°F (-2.2°C) wet-bulb' }];
 const classOf = (edges, v) => { let k = -1; while (k + 1 < edges.length && v >= edges[k + 1]) k++; return k; };
-const envValue = (spec, meta, code) => { const q = meta.planes[spec.key], v = (code - 1) * q.step + q.offset; return spec.conv ? spec.conv(v) : v; };
+const envValue = (spec, meta, code) => { const q = meta.planes[spec.key], v = (code - 1) * q.step + q.offset; return v; };
 
 // ---------------------------------------------------------------- map
 const map = L.map('map', { minZoom: 3, maxZoom: 10, zoomSnap: 0.5, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false });
-for (const [n, z] of [['base', 200], ['alerts', 230], ['wx', 250], ['bnd', 300]]) { const p = map.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
+for (const [n, z] of [['base', 200], ['alerts', 230], ['wx', 250], ['iso', 280], ['bnd', 300]]) { const p = map.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
 map.fitBounds([[24.5, -124.5], [49.5, -67]]);
 map.setMaxBounds([[15, -140], [59, -50]]);
 const view = /^#(-?[\d.]+),(-?[\d.]+),([\d.]+)$/.exec(location.hash);
@@ -71,11 +74,70 @@ const canvas = document.createElement('canvas');
 canvas.style.position = 'absolute';
 map.getPane('wx').appendChild(canvas);
 
+const isoCanvas = document.createElement('canvas');
+isoCanvas.style.position = 'absolute';
+map.getPane('iso').appendChild(isoCanvas);
+
+// the lines are smoothed more for the wide view than close in; labels sit on the lines in small tags
+function drawIso(w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  isoCanvas.width = w * dpr; isoCanvas.height = h * dpr;
+  isoCanvas.style.width = `${w}px`; isoCanvas.style.height = `${h}px`;
+  L.DomUtil.setPosition(isoCanvas, map.containerPointToLayerPoint([0, 0]));
+  const spec = isEnv() && ENV[S.product], set = spec && spec.iso && S.env && S.env.lines && S.env.lines[spec.iso];
+  if (!set) return;
+  const lines = set[map.getZoom() < 6.5 ? 'coarse' : 'fine'], ctx = isoCanvas.getContext('2d'), view = map.getBounds().pad(0.1), labels = [];
+  ctx.scale(dpr, dpr);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  const wide = map.getZoom() < 4.5, smallest = wide ? 28 : 14;          // pixels across before a line is worth drawing
+  for (const { key, color } of [...ISO].reverse()) {          // 28 first, so 32 is on top where they crowd
+    const paths = [];
+    for (const line of lines[key]) {
+      if (!line.box) {
+        let [a, b, c, d] = [999, 999, -999, -999];
+        for (let i = 0; i < line.length; i += 2) { a = Math.min(a, line[i]); c = Math.max(c, line[i]); b = Math.min(b, line[i + 1]); d = Math.max(d, line[i + 1]); }
+        line.box = [a, b, c, d];
+      }
+      const [a, b, c, d] = line.box;
+      if (c < view.getWest() || a > view.getEast() || d < view.getSouth() || b > view.getNorth()) continue;
+      const pts = [];
+      for (let i = 0; i < line.length; i += 2) pts.push(map.latLngToContainerPoint([line[i + 1], line[i]]));
+      const nw = map.latLngToContainerPoint([d, a]), se = map.latLngToContainerPoint([b, c]);
+      if (Math.max(se.x - nw.x, se.y - nw.y) >= smallest) paths.push(pts);
+    }
+    const stroke = (style, width) => {
+      ctx.strokeStyle = style; ctx.lineWidth = width; ctx.beginPath();
+      for (const pts of paths) pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.stroke();
+    };
+    stroke('rgba(255,255,255,0.9)', wide ? 2.6 : 4.6);          // pale casing keeps the line readable over any fill
+    stroke(color, wide ? 1.3 : 2.2);
+    for (const pts of paths) {
+      let run = 220;          // pixels along the line since the last tag
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i], q = pts[i - 1];
+        run += Math.hypot(p.x - q.x, p.y - q.y);
+        if (run < (wide ? 500 : 340) || p.x < 30 || p.x > w - 30 || p.y < 20 || p.y > h - 20 || labels.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 90)) continue;
+        labels.push({ x: p.x, y: p.y, color, text: `${key}°F` });
+        run = 0;
+      }
+    }
+  }
+  ctx.font = '700 11px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const t of labels) {
+    const bw = ctx.measureText(t.text).width + 10;
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = t.color; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(t.x - bw / 2, t.y - 8, bw, 16, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y + 0.5);
+  }
+}
+
 function draw() {
   const size = map.getSize(), w = size.x, h = size.y;
   canvas.width = w; canvas.height = h;
   L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
   canvas.style.opacity = S.opacity;
+  drawIso(w, h);
   if (isEnv()) { drawEnv(w, h); return; }
   const f = S.cur;
   if (!f) return;
@@ -134,7 +196,7 @@ let queued = false;
 const redraw = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } };
 map.on('moveend resize', () => { const c = map.getCenter(); history.replaceState(null, '', `#${c.lat.toFixed(3)},${c.lng.toFixed(3)},${map.getZoom()}`); redraw(); });
 map.on('movestart zoomstart', () => { $('#tip').hidden = true; });
-map.on('zoomstart', () => canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height));
+map.on('zoomstart', () => { for (const c of [canvas, isoCanvas]) c.getContext('2d').clearRect(0, 0, c.width, c.height); });
 
 // ---------------------------------------------------------------- frames
 const gunzip = async (buf) => new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
@@ -146,7 +208,13 @@ async function loadEnv() {
     try {
       const r = await fetch('data/' + meta.file);
       if (!r.ok) throw new Error(`${meta.file} ${r.status}`);
-      S.env = { planes: await gunzip(await r.arrayBuffer()), meta };
+      const planes = await gunzip(await r.arrayBuffer());
+      let lines = null;
+      try {          // the fill is still useful if the lines cannot be had
+        const l = await fetch('data/' + meta.lines);
+        if (l.ok) lines = JSON.parse(new TextDecoder().decode(await gunzip(await l.arrayBuffer())));
+      } catch (e) { console.warn(e); }
+      S.env = { planes, meta, lines };
     } catch (e) { console.warn(e); $('#timeLabel').textContent = 'Could not load the model grid'; return; }
   }
   if (isEnv()) { $('#timeLabel').textContent = `Model grid · ${fmt(new Date(meta.time), 'America/New_York')} ET`; redraw(); about(); }
@@ -217,12 +285,14 @@ function legend() {
   const bins = (labels, colors) => '<div class="bins wide">' + labels.map((t, k) => `<i><b style="background:${colors[k]}"></b>${t}</i>`).join('') + '</div>';
   const done = (html) => { el.innerHTML = html + alertKey(); };
   if (S.product === 'detail' || S.product === 'env_type') {
-    done(`<b class="t">${S.product === 'detail' ? 'Detailed Precipitation Type' : ENV.env_type.title}</b>` + swatches(KIND_NAME.slice(1), KIND_COLOR.slice(1)));
+    done(`<b class="t">${S.product === 'detail' ? 'Precipitation Type' : ENV.env_type.title}</b>` + swatches(KIND_NAME.slice(1), KIND_COLOR.slice(1)));
     return;
   }
   if (isEnv()) {
     const spec = ENV[S.product];
-    done(`<b class="t">${spec.title}</b>` + bins(spec.edges.map((v, k) => (k === 0 && spec.below ? spec.below : spec.key === 'dgz' || spec.key === 'snowlevel' ? (v >= 1000 ? `${v / 1000}k` : v) : v)), spec.colors));
+    const marks = spec.labels || spec.edges.map((v, k) => (k === 0 && spec.below ? spec.below : spec.key === 'dgz' || spec.key === 'snowlevel' ? (v >= 1000 ? `${v / 1000}k` : v) : v));
+    const key = spec.iso ? ISO.map((l) => `<div class="row"><i class="iso" style="background:${l.color}"></i>${l.text}</div>`).join('') : '';
+    done(`<b class="t">${spec.title}</b>` + bins(marks, spec.colors) + key);
     return;
   }
   if (S.product === 'rate') {
@@ -249,7 +319,7 @@ function about() {
     <p>Echoes of 9 dBZ and up from MRMS base reflectivity. Background type is a weighted blend: HRRR Bourgouin 45%, RRFS Bourgouin 30%, HRRR model p-type 25%, with the low levels corrected to RTMA.
     Bright band and correlation coefficient can only move probability away from snow. A decision tree applies surface wet-bulb and cloud-top limits, then METAR and mPING reports pull nearby cells toward what is observed.</p>
     <p>Precipitation rate is the intensity at this time as inches per hour, not a total. Rain: MRMS rate. Snow depth: liquid x Kuchera ratio. Sleet depth: liquid x 3. Flat ice: FRAM.</p>
-    <p>Detailed types add rules of thumb: drizzle is a weak echo from a shallow or warm-topped cloud, wet snow has a surface wet-bulb of -0.5 °C or warmer, snow pellets need steep lapse rates, and a mix means both types are at least 30% likely.
+    <p>The finer types add rules of thumb: drizzle is a weak echo from a shallow or warm-topped cloud, wet snow has a surface wet-bulb of -0.5 °C or warmer, snow pellets need steep lapse rates, and a mix means both types are at least 30% likely.
     The model grids are the current hour from HRRR and RRFS with RTMA at the surface. They are not a forecast.</p>
     <p>Alert areas: NWS watch, warning and advisory map service, read by your browser every 2 minutes. Place search: OpenStreetMap Nominatim.</p>
     <p><b>Experimental.</b> The weights and thresholds are first guesses that have not been verified. Not for safety decisions; use official NWS products.</p>`;
