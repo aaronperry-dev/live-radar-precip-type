@@ -2,7 +2,9 @@
 'use strict';
 // ---- reflectivity colors, sampled from the WeatherBELL HRRR "Composite Reflectivity + Precip Type" colorbars (the 2 Mar 2025 image you supplied)
 // Rain: 63 cells of 1 dBZ, 9 to 72 dBZ (nothing is drawn under 9). Snow, sleet and freezing rain: 30 cells each across the same range.
-// The picture does not label the frozen-type bars, so spreading them over 9-72 dBZ is an assumption; the colors themselves are read off the image.
+// The 2 Mar 2025 picture does not label the frozen-type bars, so spreading them over 9-72 dBZ was an assumption; the colors themselves are read off the image.
+// Snow is now placed on the dBZ axis printed under the snow bar of the 26 Nov 2025 HRRRv4 "Rain+Snow Type" image (SNOW_LO to SNOW_HI below), so a given dBZ
+// gets the blue the reference shows (about 30 dBZ is royal blue, 47 and up is navy). Sleet and freezing rain are still spread over 9-72 dBZ.
 const REFL_MIN = 9, REFL_MAX = 72, REFL_N = REFL_MAX - REFL_MIN;
 const REFL_RAIN = [
   '#c9c9c9', '#c5c5c6', '#b1b1b1', '#a3a3a4', '#959595', '#767676', '#686869', '#5a5a5a', '#4c784c',
@@ -31,4 +33,7 @@ const REFL_FROZEN30 = {
 ],
 };
 const reflSpread = (a) => Array.from({ length: REFL_N }, (_, i) => a[Math.min(a.length - 1, Math.floor(i * a.length / REFL_N))]);
-const REFL_BY_TYPE = { rain: REFL_RAIN, snow: reflSpread(REFL_FROZEN30.snow), sleet: reflSpread(REFL_FROZEN30.sleet), zr: reflSpread(REFL_FROZEN30.zr) };
+// Snow: the 30 cells sit between 5 and about 52 dBZ (ticks 5, 11, ... 47 under the bar, ~1.57 dBZ a cell); each 1 dBZ bin takes the cell its center falls in, navy above the last cell.
+const SNOW_LO = 5, SNOW_HI = 52;
+const reflSpan = (a, lo, hi) => Array.from({ length: REFL_N }, (_, i) => a[Math.max(0, Math.min(a.length - 1, Math.floor((REFL_MIN + i + 0.5 - lo) * a.length / (hi - lo))))]);
+const REFL_BY_TYPE = { rain: REFL_RAIN, snow: reflSpan(REFL_FROZEN30.snow, SNOW_LO, SNOW_HI), sleet: reflSpread(REFL_FROZEN30.sleet), zr: reflSpread(REFL_FROZEN30.zr) };
